@@ -5,7 +5,7 @@
 import { ScanBottomLeftRect, ScanBottomRightRect, ScanTopLeftRect, ScanTopRightRect } from './ScanRectView'
 import { customScan, scanBarcode, scanCore } from '@kit.ScanKit'
 import { display } from '@kit.ArkUI'
-import { AsyncCallback, BusinessError } from '@kit.BasicServicesKit'
+import { AsyncCallback, BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { requestPermissionsFromUser } from '../util/PermissionUtil'
 import { common } from '@kit.AbilityKit'
 import { picker } from '@kit.CoreFileKit'
@@ -58,7 +58,7 @@ export struct Scanner {
   @Prop luminanceAnalyzerInterval: number = 1000 // 亮度检测时间间隔
   luminanceListener?: (luminance: number) => void // 亮度检测监听
   disableCheckArea: boolean = false // 是否禁止检查二维码在框中
-  areaOffset: number = 100 // 二维码在框中的偏移量
+  @Prop areaOffset: number = 100 // 二维码在框中的偏移量
   controller?: ScannerController // 扫码控制类
   onScanResult?: (code: ResultState, value: string) => void; //扫码结果回调函数
   onCameraGrant?: () => void // 摄像头权限同意回调
@@ -68,8 +68,8 @@ export struct Scanner {
   private mXComponentController: XComponentController = new XComponentController()
   private surfaceId?: string; //内部实现，不需要初始化
   private viewControl?: customScan.ViewControl ///内部实现，不需要初始化
-  private defaultWidth: number = 360
-  private defaultHeight: number = 640
+  @State defaultWidth: number = 360
+  @State defaultHeight: number = 640
   @State screenWidth: number = this.defaultWidth
   @State screenHeight: number = this.defaultHeight
   @State @Watch("startScan") isLoaded: boolean = false //相机组件是否加载成功
@@ -81,48 +81,56 @@ export struct Scanner {
   @State firstShow: boolean = true // 页面第一次显示
   @State isRelease: boolean = false // 是否已经回收资源了
   @State isFirstScanSuccess: boolean = false // 是否第一次扫码成功
+  @State scanRectTransForm: boolean = false // 默认禁止扫码结果位置信息进行px转换
   private scanConsumed: boolean = true // 扫码是否已经消费了
   private luminanceAnalyzerId: number = 0 // 亮度分析任务id
-  private callback: AsyncCallback<scanBarcode.ScanResult[]> = async (error: BusinessError, result: scanBarcode.ScanResult[]) => {
-    this.scanConsumed = true // 重置为未启动状态，等待重新启动
-    if (this.isRelease) {
-      return
-    }
-    if (error) {
-      console.warn(`扫描错误, code: ${error.code}, message: ${error.message}`);
-      if (error.code != 1000500001) {
-        this.onScanResult?.(ResultState.Fail, error.message);
+  private sdkApiVersionInfo: number = 11 // sdk版本
+  private callback: AsyncCallback<scanBarcode.ScanResult[]> =
+    async (error: BusinessError, result: scanBarcode.ScanResult[]) => {
+      this.scanConsumed = true // 重置为未启动状态，等待重新启动
+      if (this.isRelease) {
+        return
+      }
+      if (error) {
+        console.warn(`扫描错误, code: ${error.code}, message: ${error.message}`);
+        if (error.code != 1000500001) {
+          this.onScanResult?.(ResultState.Fail, error.message);
+        }
+        if (!this.isRelease) {
+          this.rescan()
+        }
+        return;
+      }
+
+      console.log(`扫描成功, result: ${JSON.stringify(result)}`);
+      if (result) {
+        let scanCodeRect = result[0]?.scanCodeRect;
+        if (scanCodeRect != undefined && (this.disableCheckArea ||
+        this.isInScanRect(this.scanRectTransForm ? px2vp(scanCodeRect.left) : scanCodeRect.left,
+          this.scanRectTransForm ? px2vp(scanCodeRect.top) : scanCodeRect.top,
+          this.scanRectTransForm ? px2vp(scanCodeRect.right) : scanCodeRect.right,
+          this.scanRectTransForm ? px2vp(scanCodeRect.bottom) : scanCodeRect.bottom))) {
+          if (result[0]?.originalValue != undefined) {
+            if (this.onceScan) {
+              if (!this.isFirstScanSuccess) {
+                this.onScanResult?.(ResultState.Success, result[0]?.originalValue);
+              }
+              this.isFirstScanSuccess = true
+            } else {
+              this.onScanResult?.(ResultState.Success, result[0]?.originalValue);
+            }
+          } else {
+            this.onScanResult?.(ResultState.Fail, '扫描错误');
+          }
+        }
       }
       if (!this.isRelease) {
         this.rescan()
       }
-      return;
     }
-
-    console.log(`扫描成功, result: ${JSON.stringify(result)}`);
-    if (result) {
-      let scanCodeRect = result[0]?.scanCodeRect;
-      if (scanCodeRect != undefined && (this.disableCheckArea || this.isInScanRect(px2vp(scanCodeRect.left), px2vp(scanCodeRect.top), px2vp(scanCodeRect.right), px2vp(scanCodeRect.bottom)))) {
-        if (result[0]?.originalValue != undefined) {
-          if (this.onceScan) {
-            if (!this.isFirstScanSuccess) {
-              this.onScanResult?.(ResultState.Success, result[0]?.originalValue);
-            }
-            this.isFirstScanSuccess = true
-          } else {
-            this.onScanResult?.(ResultState.Success, result[0]?.originalValue);
-          }
-        } else {
-          this.onScanResult?.(ResultState.Fail, '扫描错误');
-        }
-      }
-    }
-    if (!this.isRelease) {
-      this.rescan()
-    }
-  }
 
   aboutToAppear(): void {
+    this.sdkApiVersionInfo = deviceInfo.sdkApiVersion;
     this.controller?.init(this)
     this.scanRectLeftBoundary = (this.screenWidth - this.scannerSize) / 2.0 //扫码框左边的边距
     this.scanRectRightBoundary = this.scanRectLeftBoundary + this.scannerSize //扫码框右边的边距
@@ -323,11 +331,15 @@ export struct Scanner {
     setTimeout(() => {
       if (!this.isRelease) {
         try {
-          customScan.stop().then(() => {
-            customScan.start(this.viewControl, this.callback);
-          }).catch(() => {
-            customScan.start(this.viewControl, this.callback);
-          })
+          if (this.sdkApiVersionInfo >= 12) {
+            customScan.rescan();
+          } else {
+            customScan.stop().then(() => {
+              customScan.start(this.viewControl, this.callback);
+            }).catch(() => {
+              customScan.start(this.viewControl, this.callback);
+            })
+          }
           this.isRelease = false
         } catch (e) {
           console.warn(e)
@@ -405,7 +417,8 @@ export struct Scanner {
   private startAnalyzer() {
     if (!this.luminanceAnalyzerId) {
       this.luminanceAnalyzerId = setInterval(() => {
-        image.createPixelMapFromSurface(this.surfaceId, { x: 0, y: 0, size: { height: this.defaultHeight, width: this.defaultHeight } }).then((pixmap) => {
+        image.createPixelMapFromSurface(this.surfaceId,
+          { x: 0, y: 0, size: { height: this.defaultHeight, width: this.defaultHeight } }).then((pixmap) => {
           calculateLuminance(pixmap).then((percent) => {
             this.luminanceListener?.(percent)
           })
