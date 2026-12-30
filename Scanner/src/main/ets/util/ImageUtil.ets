@@ -23,10 +23,13 @@ export class ImageUtil {
 
   static async createImageFile(context: common.UIAbilityContext, pixelMap: PixelMap): Promise<string> {
     const imgBuffer = await ImageUtil.transferPixelMap2Buffer(pixelMap)
-    const file = fileIo.openSync(context.cacheDir + '/' + scanImageName,
+    const file: fileIo.File = await fileIo.open(context.cacheDir + '/' + scanImageName,
       fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
-    await fileIo.write(file.fd, imgBuffer);
-    await fileIo.close(file.fd);
+    try {
+      await fileIo.write(file.fd, imgBuffer);
+    } finally {
+      await fileIo.close(file.fd);
+    }
     const uri = fileUri.getUriFromPath(file.path)
     return uri
   }
