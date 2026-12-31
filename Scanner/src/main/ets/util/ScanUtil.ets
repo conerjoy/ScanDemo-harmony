@@ -3,6 +3,10 @@ import { detectBarcode, scanBarcode, scanCore } from '@kit.ScanKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { common } from '@kit.AbilityKit'
 
+// 同一时间只识别一张图片：写缓存与识码整体串行。
+// 缓存文件名固定，识码期间不允许下一次写入覆盖它。
+let scanChain: Promise<void> = Promise.resolve()
+
 /**
  * @author coner
  * @data 2024/8/8 23:36
@@ -17,8 +21,9 @@ export class ScanUtil {
     enableMultiMode: true,
     enableAlbum: true
   }): Promise<string> {
-    const uri = await ImageUtil.saveImageByUrl(context, url)
-    return ScanUtil.scanUri(uri, options)
+    // 下载、解码、编码不碰缓存文件，放在互斥锁之外
+    const imgBuffer = await ImageUtil.encodeImageUrl(url)
+    return ScanUtil.scanBuffer(context, imgBuffer, options)
   }
 
   /**
@@ -30,8 +35,25 @@ export class ScanUtil {
     enableMultiMode: true,
     enableAlbum: true
   }): Promise<string> {
-    const uri = await ImageUtil.saveImageByPixelMap(context, pixelMap)
-    return ScanUtil.scanUri(uri, options)
+    const imgBuffer = await ImageUtil.encodePixelMap(pixelMap)
+    return ScanUtil.scanBuffer(context, imgBuffer, options)
+  }
+
+  /**
+   * 写入缓存并识码。整段过程互斥：前一张图片识码结束前，后一张不会写缓存。
+   * 多个请求按先后顺序排队执行，每个请求都会得到自己的结果。
+   */
+  private static async scanBuffer(context: common.UIAbilityContext, imgBuffer: ArrayBuffer,
+    options: scanBarcode.ScanOptions): Promise<string> {
+    const task = scanChain.then(async () => {
+      const uri = await ImageUtil.writeScanCache(context, imgBuffer)
+      return ScanUtil.scanUri(uri, options)
+    })
+    // 无论成败都放行下一个，单个请求失败不会卡住队列
+    scanChain = task.then(() => {
+    }, () => {
+    })
+    return task
   }
 
   /**

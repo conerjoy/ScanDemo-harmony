@@ -11,6 +11,7 @@ import { picker } from '@kit.CoreFileKit'
 import { ScanUtil } from '../util/ScanUtil'
 import { ScannerControllerInterface } from '../util/ScannerControllerInterface'
 import { ResultState } from '../util/ResultState'
+import { claimScanSession, isScanSessionOwner, releaseScanSession } from '../util/ScanSessionOwner'
 import { image } from '@kit.ImageKit'
 import { calculateLuminance } from '../util/ImageUtil'
 
@@ -342,13 +343,20 @@ export struct ProScanner {
           };
           try {
             if (this.scanConsumed) {
-              //初始化相机
-              customScan.init(options)
-              //打开相机
-              customScan.start(this.viewControl, this.callback);
-              this.points = []
-              this.scanConsumed = false
-              this.isRelease = false
+              // 页面切换时，上一个页面的隐藏释放回调晚于本页启动（且可能因会话归属检查被跳过），
+              // 启动前先清空全局会话，保证 init 在干净状态下执行；会话不存在时 stop/release 会 reject，直接忽略
+              customScan.stop().catch(() => {}).then(() => {
+                return customScan.release().catch(() => {})
+              }).then(() => {
+                //初始化相机
+                customScan.init(options)
+                //打开相机
+                customScan.start(this.viewControl, this.callback);
+                claimScanSession(this)
+                this.points = []
+                this.scanConsumed = false
+                this.isRelease = false
+              })
             }
           } catch (e) {
             console.warn(e)
@@ -367,6 +375,12 @@ export struct ProScanner {
    * 释放相机资源
    */
   releaseScan() {
+    if (!isScanSessionOwner(this)) {
+      // 会话已被其他扫码组件接管（页面切换时本页面的隐藏释放回调晚于新页面启动），不能拆掉别人的会话
+      this.isRelease = true
+      this.scanConsumed = true
+      return
+    }
     this.isRelease = true
     this.scanConsumed = true
     try {
@@ -382,6 +396,8 @@ export struct ProScanner {
         }).catch((error: BusinessError) => {
           // console.warn(`相机释放失败, code: ${error.code}, message: ${error.message}`)
         })
+
+        releaseScanSession(this)
       } else {
         console.warn('不支持扫码');
         return

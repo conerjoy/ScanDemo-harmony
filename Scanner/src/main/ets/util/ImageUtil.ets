@@ -9,6 +9,7 @@ import common from '@ohos.app.ability.common';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 
 const scanImageName = 'scan-step.jpg' // 沙盒内固定名称图片文件
+let saveChain: Promise<string> = Promise.resolve('') // 串行化写缓存，避免固定文件名并发覆盖
 
 export class ImageUtil {
   static async saveImageByUrl(context: common.UIAbilityContext, url: string): Promise<string> {
@@ -23,15 +24,51 @@ export class ImageUtil {
 
   static async createImageFile(context: common.UIAbilityContext, pixelMap: PixelMap): Promise<string> {
     const imgBuffer = await ImageUtil.transferPixelMap2Buffer(pixelMap)
-    const file: fileIo.File = await fileIo.open(context.cacheDir + '/' + scanImageName,
-      fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
-    try {
-      await fileIo.write(file.fd, imgBuffer);
-    } finally {
-      await fileIo.close(file.fd);
-    }
-    const uri = fileUri.getUriFromPath(file.path)
-    return uri
+    return ImageUtil.writeScanCache(context, imgBuffer)
+  }
+
+  /**
+   * 下载网络图片并编码成 jpeg 字节，不写缓存文件。
+   * 供 ScanUtil 在识码互斥锁之外完成耗时的网络与编码工作。
+   */
+  static async encodeImageUrl(url: string): Promise<ArrayBuffer> {
+    const pixelMap = await urlToPixelMap(url)
+    return ImageUtil.transferPixelMap2Buffer(pixelMap)
+  }
+
+  /**
+   * 将 PixelMap 编码成 jpeg 字节，不写缓存文件。调用方传入的 pixelMap 不会被释放。
+   */
+  static async encodePixelMap(pixelMap: PixelMap): Promise<ArrayBuffer> {
+    return ImageUtil.transferPixelMap2Buffer(pixelMap)
+  }
+
+  /**
+   * 写入固定文件名的扫码缓存。写盘本身串行化，同一时刻只允许一个写入流程。
+   * 注意：只保证写入之间不交错；写入到识码结束的整段互斥由 ScanUtil 负责。
+   */
+  static async writeScanCache(context: common.UIAbilityContext, buffer: ArrayBuffer): Promise<string> {
+    const task = saveChain.then(async () => {
+      const file: fileIo.File = await fileIo.open(context.cacheDir + '/' + scanImageName,
+        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      let written = 0
+      try {
+        // fileIo.write 可能部分写入，写不满就报错，避免拿截断的坏图片去识码
+        written = await fileIo.write(file.fd, buffer);
+        if (written !== buffer.byteLength) {
+          throw new Error('write scan cache incomplete: ' + written + '/' + buffer.byteLength)
+        }
+      } finally {
+        try {
+          await fileIo.close(file.fd);
+        } catch (err) {
+          console.warn('close scan cache file failed: ' + JSON.stringify(err))
+        }
+      }
+      return fileUri.getUriFromPath(file.path)
+    })
+    saveChain = task.catch(() => '')
+    return task
   }
 
   // 将pixelMap转成图片格式
@@ -47,9 +84,11 @@ export class ImageUtil {
       // 创建ImagePacker实例
       const imagePackerApi = image.createImagePacker();
       imagePackerApi.packing(pixelMap, packOpts).then((buffer: ArrayBuffer) => {
+        imagePackerApi.release()
         resolve(buffer);
       }).catch((err: BusinessError) => {
-        reject();
+        imagePackerApi.release()
+        reject(new Error('packing image failed: ' + JSON.stringify(err)))
       })
     })
   }
@@ -77,16 +116,29 @@ export function getPixelMapInt32ArrayData(pixelMap: PixelMap): Promise<Int32Arra
   })
 }
 
-export function urlToPixelMap(url: string): Promise<PixelMap> {
-  return new Promise<PixelMap>((resolve, reject) => {
-    http.createHttp().request(url, { expectDataType: http.HttpDataType.ARRAY_BUFFER }).then(async (res) => {
-      // 将图片资源转为像素图（PixelMap）
-      let pixelMap = await image.createImageSource(res.result as ArrayBuffer)
-        .createPixelMap()
-      resolve(pixelMap)
+export function urlToArrayBuffer(url: string): Promise<ArrayBuffer> {
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const req = http.createHttp()
+    req.request(url, { expectDataType: http.HttpDataType.ARRAY_BUFFER }).then((res) => {
+      req.destroy()
+      if (res.responseCode !== http.ResponseCode.OK) {
+        reject(new Error('request image failed, code: ' + res.responseCode))
+        return
+      }
+      resolve(res.result as ArrayBuffer)
     }).catch((err: BusinessError) => {
+      req.destroy()
       reject(err)
     })
+  })
+}
+
+export function urlToPixelMap(url: string): Promise<PixelMap> {
+  return urlToArrayBuffer(url).then(async (buffer) => {
+    const source: image.ImageSource = image.createImageSource(buffer)
+    const pixelMap = await source.createPixelMap()
+    await source.release()
+    return pixelMap
   })
 }
 
