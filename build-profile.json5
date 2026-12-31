@@ -5,26 +5,26 @@
         "name": "default",
         "type": "HarmonyOS",
         "material": {
-          "certpath": "C:\\Users\\xyd-dt\\.ohos\\config\\default_ScanDemo-harmony_LeRvfvZEUmuqHn8USDoGxR63qfL3OuJOve2O8KtSTjc=.cer",
+          "certpath": "C:\\Users\\wucong\\.ohos\\config\\default_ScanDemo-harmony_LeRvfvZEUmuqHn8USDoGxR63qfL3OuJOve2O8KtSTjc=.cer",
           "keyAlias": "debugKey",
-          "keyPassword": "0000001B7D78967A20849E2456F430F01CF40F475C29AF66DD6D1CF6E3BAD0EBF9647C6410C27C310BC919",
-          "profile": "C:\\Users\\xyd-dt\\.ohos\\config\\default_ScanDemo-harmony_LeRvfvZEUmuqHn8USDoGxR63qfL3OuJOve2O8KtSTjc=.p7b",
+          "keyPassword": "0000001AC7F3242E02E5C70BBAD1383FF647BAFB861728F0F5509149E7A4F54646AD453C82AC31D1697A",
+          "profile": "C:\\Users\\wucong\\.ohos\\config\\default_ScanDemo-harmony_LeRvfvZEUmuqHn8USDoGxR63qfL3OuJOve2O8KtSTjc=.p7b",
           "signAlg": "SHA256withECDSA",
-          "storeFile": "C:\\Users\\xyd-dt\\.ohos\\config\\default_ScanDemo-harmony_LeRvfvZEUmuqHn8USDoGxR63qfL3OuJOve2O8KtSTjc=.p12",
-          "storePassword": "0000001BB6754FEE07126B2E3451598C91DF6E04904064C72FA2BECA819C0E190F2362419E7D3468405E25"
+          "storeFile": "C:\\Users\\wucong\\.ohos\\config\\default_ScanDemo-harmony_LeRvfvZEUmuqHn8USDoGxR63qfL3OuJOve2O8KtSTjc=.p12",
+          "storePassword": "0000001A2143700A1C586CF1F1D9580E1C46B7C9C597C6D1F518E370C0D58B7533D668909CE90DB31680"
         }
       },
       {
         "name": "release",
         "type": "HarmonyOS",
         "material": {
-          "storeFile": "C:/Users/xyd-dt/.ohpm/sign/ConerXydKey.p12",
-          "storePassword": "0000001B76E91B91FA1C9829ACC2F4A336C570A7AF7CED248A2CA8633393C5E567848F9BE9A9435591908C",
+          "storeFile": "C:/Users/wucong/.ohpm/sign/ConerXydKey.p12",
+          "storePassword": "00000019C09798ACFFD758B7802008DF22BA899D0EF4355D0CC1E9C21D987B50786229F25880AD61C5",
           "keyAlias": "ConerKey",
-          "keyPassword": "0000001B0182DD16078AA24425CA28C9D6E340C55038A182F1CB66329D6B0312DAB1BE356D2BE2E980143E",
+          "keyPassword": "00000019BCEA83CDF6BD78B9095E6CF5E711F5615131DB2E670C975A0B4268C53929DEEF3196569F01",
           "signAlg": "SHA256withECDSA",
-          "profile": "C:/Users/xyd-dt/.ohpm/sign/ConerXydProfileRelease.p7b",
-          "certpath": "C:/Users/xyd-dt/.ohpm/sign/ConerXyd发布证书.cer"
+          "profile": "C:/Users/wucong/.ohpm/sign/ConerXydProfileRelease.p7b",
+          "certpath": "C:/Users/wucong/.ohpm/sign/ConerXyd发布证书.cer"
         }
       }
     ],
